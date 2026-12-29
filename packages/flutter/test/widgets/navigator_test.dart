@@ -4439,6 +4439,110 @@ void main() {
       expect(myPages.length, 1);
     });
 
+    testWidgets('page removed right after its pageless route is popped still animates out', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/111137.
+      final navigator = GlobalKey<NavigatorState>();
+      var myPages = <TestPage<Object?>>[
+        const TestPage(key: ValueKey<String>('1'), name: 'initial', child: Text('initial')),
+        const TestPage(key: ValueKey<String>('2'), name: 'second', child: Text('second')),
+      ];
+
+      bool onPopPage(Route<dynamic> route, dynamic result) {
+        myPages.removeWhere((Page<dynamic> page) => route.settings == page);
+        return route.didPop(result);
+      }
+
+      Widget build() {
+        return buildNavigator(
+          view: tester.view,
+          pages: myPages,
+          onPopPage: onPopPage,
+          key: navigator,
+        );
+      }
+
+      await tester.pumpWidget(build());
+      navigator.currentState!.push(
+        TestRoute<void>(
+          builder: (BuildContext context) => const Text('dialog'),
+          transitionDuration: const Duration(milliseconds: 300),
+          reverseTransitionDuration: const Duration(milliseconds: 300),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final ModalRoute<Object?> secondRoute = ModalRoute.of(
+        tester.element(find.text('second', skipOffstage: false)),
+      )!;
+
+      // Close the pageless route, then remove its page in the same frame.
+      navigator.currentState!.pop();
+      myPages = <TestPage<Object?>>[myPages.first];
+      await tester.pumpWidget(build());
+
+      // The page should pop with its exit animation, not disappear at once.
+      expect(find.text('second', skipOffstage: false), findsOneWidget);
+      expect(secondRoute.animation!.status, AnimationStatus.reverse);
+
+      await tester.pumpAndSettle();
+      expect(find.text('second', skipOffstage: false), findsNothing);
+      expect(find.text('dialog', skipOffstage: false), findsNothing);
+      expect(find.text('initial'), findsOneWidget);
+    });
+
+    testWidgets('remaining pageless route animates out when the top one was already popped', (
+      WidgetTester tester,
+    ) async {
+      final navigator = GlobalKey<NavigatorState>();
+      var myPages = <TestPage<Object?>>[
+        const TestPage(key: ValueKey<String>('1'), name: 'initial', child: Text('initial')),
+        const TestPage(key: ValueKey<String>('2'), name: 'second', child: Text('second')),
+      ];
+
+      bool onPopPage(Route<dynamic> route, dynamic result) {
+        myPages.removeWhere((Page<dynamic> page) => route.settings == page);
+        return route.didPop(result);
+      }
+
+      Widget build() {
+        return buildNavigator(
+          view: tester.view,
+          pages: myPages,
+          onPopPage: onPopPage,
+          key: navigator,
+        );
+      }
+
+      TestRoute<void> buildPagelessRoute(String text) {
+        return TestRoute<void>(
+          builder: (BuildContext context) => Text(text),
+          transitionDuration: const Duration(milliseconds: 300),
+          reverseTransitionDuration: const Duration(milliseconds: 300),
+        );
+      }
+
+      await tester.pumpWidget(build());
+      final TestRoute<void> pageless1 = buildPagelessRoute('pageless1');
+      navigator.currentState!.push(pageless1);
+      navigator.currentState!.push(buildPagelessRoute('pageless2'));
+      await tester.pumpAndSettle();
+
+      // Close the top pageless route, then remove the page in the same frame.
+      navigator.currentState!.pop();
+      myPages = <TestPage<Object?>>[myPages.first];
+      await tester.pumpWidget(build());
+
+      // The pageless route left on top of the page should animate out.
+      expect(pageless1.animation!.status, AnimationStatus.reverse);
+
+      await tester.pumpAndSettle();
+      expect(find.text('pageless1', skipOffstage: false), findsNothing);
+      expect(find.text('pageless2', skipOffstage: false), findsNothing);
+      expect(find.text('second', skipOffstage: false), findsNothing);
+      expect(find.text('initial'), findsOneWidget);
+    });
+
     testWidgets('complex case 1', (WidgetTester tester) async {
       final navigator = GlobalKey<NavigatorState>();
       var myPages = <TestPage<Object?>>[

@@ -1222,23 +1222,29 @@ class DefaultTransitionDelegate<T> extends TransitionDelegate<T> {
         return;
       }
       if (exitingPageRoute.isWaitingForExitingDecision) {
-        final bool hasPagelessRoute = pageRouteToPagelessRoutes.containsKey(exitingPageRoute);
+        final List<RouteTransitionRecord>? pagelessRoutes =
+            pageRouteToPagelessRoutes[exitingPageRoute];
+        // A pageless route that was already popped (for example, a dialog
+        // closed right before the page list is updated) is not waiting for
+        // an exiting decision, so only the waiting ones can animate out on
+        // top of this page.
+        final RouteTransitionRecord? lastWaitingPagelessRoute = pagelessRoutes
+            ?.where((RouteTransitionRecord route) => route.isWaitingForExitingDecision)
+            .lastOrNull;
         final bool isLastExitingPageRoute =
             isLast && !locationToExitingPageRoute.containsKey(exitingPageRoute);
-        if (isLastExitingPageRoute && !hasPagelessRoute) {
+        if (isLastExitingPageRoute && lastWaitingPagelessRoute == null) {
           exitingPageRoute.markForPop(exitingPageRoute.route.currentResult);
         } else {
           exitingPageRoute.markForComplete(exitingPageRoute.route.currentResult);
         }
-        if (hasPagelessRoute) {
-          final List<RouteTransitionRecord> pagelessRoutes =
-              pageRouteToPagelessRoutes[exitingPageRoute]!;
-          for (final pagelessRoute in pagelessRoutes) {
+        if (pagelessRoutes != null) {
+          for (final RouteTransitionRecord pagelessRoute in pagelessRoutes) {
             // It is possible that a pageless route that belongs to an exiting
             // page-based route does not require exiting decision. This can
             // happen if the page list is updated right after a Navigator.pop.
             if (pagelessRoute.isWaitingForExitingDecision) {
-              if (isLastExitingPageRoute && pagelessRoute == pagelessRoutes.last) {
+              if (isLastExitingPageRoute && pagelessRoute == lastWaitingPagelessRoute) {
                 pagelessRoute.markForPop(pagelessRoute.route.currentResult);
               } else {
                 pagelessRoute.markForComplete(pagelessRoute.route.currentResult);
